@@ -44,6 +44,31 @@ final class VoiceStudioClientTest extends TestCase
         self::assertStringNotContainsString('name="speed"', $form);
     }
 
+    public function testReferenceUploadWithBrokerAndTakeId(): void
+    {
+        $client = $this->client(new Response(200, ['X-Audio-Id' => 'take']), $request);
+        $response = $client->withBroker('film', 120)->generateResponse(
+            new SpeechRequest('Hello', referenceText: 'Reference.'), __DIR__.'/../LICENSE.md',
+        );
+        self::assertSame('take', $response->getHeaderLine('X-Audio-Id'));
+        self::assertSame('film', $request->getHeaderLine('X-Broker-Client'));
+        self::assertSame('120', $request->getHeaderLine('X-Broker-Wait'));
+        self::assertStringContainsString('name="ref_audio"', (string) $request->getBody());
+        self::assertStringContainsString('Reference.', (string) $request->getBody());
+    }
+
+    public function testDesignMetadataAndPresetSpeech(): void
+    {
+        $client = $this->client(new Response(body: '{"id":"p","name":"Actor","kind":"design"}'), $request);
+        $client->designVoice('Actor', 'female', states: ['Gender' => 'female'], personality: 'Warm');
+        self::assertStringContainsString('{"Gender":"female"}', (string) $request->getBody());
+        self::assertStringContainsString('Warm', (string) $request->getBody());
+        $client = $this->client(new Response(body: 'ID3'), $request);
+        self::assertSame('ID3', (string) $client->speech('Hello', 'kitten', 'a', ['seed' => 0]));
+        self::assertSame('application/json', $request->getHeaderLine('Content-Type'));
+        self::assertSame(0, json_decode((string) $request->getBody(), true)['seed']);
+    }
+
     public function testImportRewindsInspectedArchive(): void
     {
         $zip = Utils::streamFor("PK\0data");

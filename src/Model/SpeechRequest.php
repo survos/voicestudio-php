@@ -19,6 +19,8 @@ final readonly class SpeechRequest
         public ?string $emotionText = null,
         public ?float $emotionStrength = null,
         public ?int $steps = null,
+        public ?string $presetVoice = null,
+        public ?string $referenceText = null,
     ) {
         if ('' === trim($text)) {
             throw new \InvalidArgumentException('Speech text cannot be empty.');
@@ -39,6 +41,8 @@ final readonly class SpeechRequest
             'emo_text' => $this->emotionText,
             'emo_alpha' => $this->emotionStrength,
             'num_step' => $this->steps,
+            'preset_voice' => $this->presetVoice,
+            'ref_text' => $this->referenceText,
         ], static fn ($value) => null !== $value);
     }
 }

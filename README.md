@@ -71,3 +71,9 @@ From the monorepo root run both packages together with
 ```sh
 VOICESTUDIO_URL=http://127.0.0.1:3900 vendor/bin/phpunit lib/voicestudio-php/tests bu/voicestudio-bundle/tests
 ```
+
+## Casting and GPU brokers
+
+Use `profileAudio($id)` for a preview. Pass `states` and `personality` to `designVoice()` for editable designs. For a lock, call `generateResponse($request)` and pass its `X-Audio-Id` header to `lockProfile()`. The optional second argument accepts a local reference file. Set `referenceText` or `presetVoice` on SpeechRequest where applicable. For encoded preset output, `speech($text, $model, $voice, $options)` uses the local /v1/audio/speech route.
+
+For the Survos GPU broker, `withBroker('worker-name', 60)` returns a separate client with broker headers. Call `brokerHealth()` only when supported. Direct VoiceStudio installations can return 404.

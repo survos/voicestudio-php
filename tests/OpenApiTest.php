@@ -17,13 +17,13 @@ final class OpenApiTest extends TestCase
         }
         $client = VoiceStudioClient::create($uri, getenv('VOICESTUDIO_API_KEY') ?: null);
         $spec = $client->openApi();
-        foreach (['/health', '/engines', '/profiles', '/profiles/{profile_id}', '/models/licenses/acceptance/{repo_id}'] as $route) {
+        foreach (['/health', '/engines', '/profiles', '/profiles/{profile_id}', '/profiles/{profile_id}/audio', '/models/licenses/acceptance/{repo_id}'] as $route) {
             self::assertArrayHasKey('get', $spec['paths'][$route], $route);
         }
-        $speech = new SpeechRequest('test', 'id', 'engine', 'English', 0, 1.0, [0.0], 'adult', 'calm', 0.1, 8);
+        $speech = new SpeechRequest('test', 'id', 'engine', 'English', 0, 1.0, [0.0], 'adult', 'calm', 0.1, 8, 'preset', 'reference');
         $forms = [
-            '/generate' => array_keys($speech->fields()),
-            '/profiles' => ['kind', 'name', 'language', 'instruct', 'seed', 'ref_text', 'ref_audio'],
+            '/generate' => [...array_keys($speech->fields()), 'ref_audio'],
+            '/profiles' => ['kind', 'name', 'language', 'instruct', 'seed', 'ref_text', 'ref_audio', 'vd_states', 'personality'],
             '/profiles/{profile_id}/lock' => ['history_id', 'seed'],
             '/clean-audio' => ['audio'],
             '/personas/import' => ['file'],
@@ -37,6 +37,7 @@ final class OpenApiTest extends TestCase
             self::assertSame([], array_diff($fields, array_keys($form['properties'])), $route);
             self::assertSame([], array_diff($form['required'] ?? [], $fields), $route);
         }
+        self::assertArrayHasKey('post', $spec['paths']['/v1/audio/speech']);
         $export = $spec['paths']['/personas/export/{profile_id}']['post'];
         self::assertContains('include_reference', array_column($export['parameters'], 'name'));
         self::assertSame($spec['info']['version'], $client->status()->version);

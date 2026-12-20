@@ -27,6 +27,8 @@ final readonly class VoiceStudioClient
         private ClientInterface $http,
         private string $baseUri = self::LOCAL,
         #[\SensitiveParameter] private ?string $apiKey = null,
+        private ?string $brokerClient = null,
+        private int $brokerWait = 60,
     ) {
         $url = parse_url($baseUri);
         if (!isset($url['host']) || !in_array($url['scheme'] ?? '', ['http', 'https'], true)
@@ -41,6 +43,21 @@ final readonly class VoiceStudioClient
         ?ClientInterface $http = null,
     ): self {
         return new self($http ?? Psr18ClientDiscovery::find(), $baseUri, $apiKey);
+    }
+
+    public function withBroker(string $client, int $wait = 60): self
+    {
+        return new self($this->http, $this->baseUri, $this->apiKey, $client, $wait);
+    }
+
+    public function brokerHealth(): array
+    {
+        return $this->json('GET', '/broker/health');
+    }
+
+    public function profileAudio(string $id): StreamInterface
+    {
+        return $this->send('GET', '/profiles/'.$this->id($id).'/audio')->getBody();
     }
 
     public function openApi(): array
@@ -109,10 +126,12 @@ final readonly class VoiceStudioClient
         ], $this->upload('ref_audio', $audioPath))));
     }
 
-    public function designVoice(string $name, string $instructions, ?int $seed = null, string $language = 'Auto'): Profile
+    public function designVoice(string $name, string $instructions, ?int $seed = null, string $language = 'Auto', ?array $states = null, ?string $personality = null): Profile
     {
         return Profile::fromArray($this->json('POST', '/profiles', $this->form([
             'kind' => 'design', 'name' => $name, 'instruct' => $instructions, 'language' => $language, 'seed' => $seed,
+            'vd_states' => null === $states ? null : json_encode((object) $states, JSON_THROW_ON_ERROR),
+            'personality' => $personality,
         ])));
     }
 
@@ -143,7 +162,31 @@ final readonly class VoiceStudioClient
 
     public function generate(SpeechRequest $request): StreamInterface
     {
-        return $this->send('POST', '/generate', $this->form($request->fields()))->getBody();
+        return $this->generateResponse($request)->getBody();
+    }
+
+    /** @param SpeechRequest|array<string, scalar|null> $request Native WAV and X-Audio-Id for locking a take. */
+    public function generateResponse(SpeechRequest|array $request, ?string $referencePath = null): ResponseInterface
+    {
+        $fields = $request instanceof SpeechRequest ? $request->fields() : $request;
+        foreach ($fields as $name => $value) {
+            if ('ref_audio' === $name || (null !== $value && !is_scalar($value))) {
+                throw new \InvalidArgumentException('Expected scalar speech fields and a separate reference path.');
+            }
+            if (is_bool($value)) {
+                $fields[$name] = $value ? 'true' : 'false';
+            }
+        }
+        $parts = null === $referencePath ? [] : [$this->upload('ref_audio', $referencePath)];
+
+        return $this->send('POST', '/generate', $this->form($fields, ...$parts));
+    }
+
+    public function speech(string $text, string $model, string $voice, array $options = []): StreamInterface
+    {
+        $body = json_encode(['input' => $text, 'model' => $model, 'voice' => $voice] + $options, JSON_THROW_ON_ERROR);
+
+        return $this->send('POST', '/v1/audio/speech', $body, 'application/json')->getBody();
     }
 
     public function cleanAudio(string $path): StreamInterface
@@ -204,16 +247,20 @@ final readonly class VoiceStudioClient
         return $data;
     }
 
-    private function send(string $method, string $path, MultipartStream|string|null $body = null): ResponseInterface
+    private function send(string $method, string $path, MultipartStream|string|null $body = null, string $contentType = 'application/x-www-form-urlencoded'): ResponseInterface
     {
         $headers = [];
+        if (null !== $this->brokerClient && 'POST' === $method) {
+            $headers['X-Broker-Client'] = $this->brokerClient;
+            $headers['X-Broker-Wait'] = (string) $this->brokerWait;
+        }
         if (null !== $this->apiKey && '' !== $this->apiKey) {
             $headers['Authorization'] = 'Bearer '.$this->apiKey;
         }
         if ($body instanceof MultipartStream) {
             $headers['Content-Type'] = 'multipart/form-data; boundary='.$body->getBoundary();
         } elseif (is_string($body)) {
-            $headers['Content-Type'] = 'application/x-www-form-urlencoded';
+            $headers['Content-Type'] = $contentType;
         }
 
         $response = $this->http->sendRequest(new Request($method, rtrim($this->baseUri, '/').$path, $headers, $body));
